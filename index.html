@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ランダムチャット - オンラインマッチング</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #e5e7eb;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        /* LINE風のトーク背景色 */
+        .line-chat-bg {
+            background-color: #7da4cd;
+            background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 自分の吹き出し（ライトグリーン） */
+        .bubble-me {
+            background-color: #8de055;
+            color: #111827;
+            border-radius: 16px;
+            position: relative;
+        }
+        .bubble-me::after {
+            content: '';
+            position: absolute;
+            top: 8px;
+            right: -6px;
+            width: 0;
+            height: 0;
+            border-left: 8px solid #8de055;
+            border-top: 5px solid transparent;
+            border-bottom: 5px solid transparent;
+        }
+
+        /* 相手の吹き出し（ホワイト） */
+        .bubble-other {
+            background-color: #ffffff;
+            color: #111827;
+            border-radius: 16px;
+            position: relative;
+        }
+        .bubble-other::before {
+            content: '';
+            position: absolute;
+            top: 8px;
+            left: -6px;
+            width: 0;
+            height: 0;
+            border-right: 8px solid #ffffff;
+            border-top: 5px solid transparent;
+            border-bottom: 5px solid transparent;
+        }
+
+        /* 画像・動画メッセージ用の吹き出しはしっぽを消す */
+        .bubble-media::before,
+        .bubble-media::after {
+            display: none !important;
+        }
+
+        /* カスタムスクロールバー */
+        .chat-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .chat-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .chat-scroll::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.18);
+            border-radius: 9999px;
+        }
+
+        /* 待機中パルスアニメーション */
+        @keyframes radar-pulse {
+            0% {
+                transform: scale(0.8);
+                opacity: 0.9;
+            }
+            100% {
+                transform: scale(2.2);
+                opacity: 0;
+            }
+        }
+        .radar-ring {
+            animation: radar-pulse 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .radar-ring-delayed {
+            animation: radar-pulse 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+            animation-delay: 1s;
+        }
+
+        /* 入力中ドットアニメーション */
+        @keyframes typing-bounce {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-4px); }
+        }
+        .typing-dot:nth-child(1) { animation: typing-bounce 1.2s infinite 0s; }
+        .typing-dot:nth-child(2) { animation: typing-bounce 1.2s infinite 0.2s; }
+        .typing-dot:nth-child(3) { animation: typing-bounce 1.2s infinite 0.4s; }
+
+        /* スマホ表示での高さ調整 */
+        .app-height {
+            height: 100vh;
+            height: 100dvh;
+        }
+    </style>
+</head>
+<body class="app-height flex items-center justify-center sm:p-4 bg-gradient-to-br from-slate-200 via-emerald-50 to-sky-100">
+
+    <!-- メインアプリコンテナ (PCでは中央に美しく配置、スマホでは全画面) -->
+    <div class="w-full h-full sm:max-w-md md:max-w-lg sm:h-[90vh] sm:max-h-[820px] bg-white sm:rounded-3xl sm:shadow-2xl overflow-hidden flex flex-col relative border border-slate-200/80">
+
+        <!-- ========================================
+             1. ホーム / プロフィール設定画面
+        ======================================== -->
+        <div id="screen-home" class="flex-1 flex flex-col bg-gradient-to-b from-emerald-500 to-teal-600 text-white p-6 justify-between overflow-y-auto">
+            <!-- 上部ロゴ・タイトル -->
+            <div class="text-center pt-4">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md shadow-inner mb-3">
+                    <i data-lucide="message-circle-heart" class="w-9 h-9 text-white"></i>
+                </div>
+                <h1 class="text-2xl font-bold tracking-tight">ランダムチャット</h1>
+                <p class="text-emerald-100 text-sm mt-1">今すぐ誰かと、気軽にトークしよう</p>
+                <!-- 接続ステータスバッジ -->
+                <div class="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/15 text-xs font-medium">
+                    <span id="connection-dot" class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+                    <span id="connection-text">接続準備中...</span>
+                </div>
+            </div>
+
+            <!-- プロフィール設定カード -->
+            <div class="bg-white text-slate-800 rounded-2xl p-5 shadow-xl my-4 space-y-4">
+                <div class="flex items-center gap-3.5">
+                    <!-- 選択中のアイコンプレビュー -->
+                    <div id="preview-avatar" class="w-12 h-12 rounded-full flex items-center justify-center text-white text-lg font-bold shadow-md shrink-0 transition-colors duration-200" style="background-color: #10b981;">
+                        ゲ
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <label for="input-nickname" class="block text-xs font-semibold text-slate-500 mb-1">ニックネーム（任意）</label>
+                        <input id="input-nickname" type="text" maxlength="12" placeholder="ゲスト" class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition">
+                    </div>
+                </div>
+
+                <!-- 年齢選択（18〜99歳） -->
+                <div>
+                    <label for="input-age" class="block text-xs font-semibold text-slate-500 mb-1">
+                        年齢 <span class="text-rose-500">*</span>
+                    </label>
+                    <select id="input-age" class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition">
+                        <option value="">年齢を選択してください</option>
+                    </select>
+                </div>
+
+                <!-- 性別選択 -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">
+                        性別 <span class="text-rose-500">*</span>
+                        <span class="text-[10px] font-normal text-slate-400 ml-1">※異性の方とマッチします</span>
+                    </label>
+                    <div class="grid grid-cols-2 gap-2.5" id="gender-picker">
+                        <button type="button" data-gender="male" class="gender-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5 transition hover:border-sky-300">
+                            <span>👨</span>
+                            <span>男性</span>
+                        </button>
+                        <button type="button" data-gender="female" class="gender-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5 transition hover:border-rose-300">
+                            <span>👩</span>
+                            <span>女性</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 画像・動画の送受信可否 -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">
+                        画像・動画の送受信 <span class="text-rose-500">*</span>
+                        <span class="text-[10px] font-normal text-slate-400 ml-1">※同じ設定同士でマッチします</span>
+                    </label>
+                    <div class="grid grid-cols-2 gap-2.5" id="media-picker">
+                        <button type="button" data-media="true" class="media-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5 transition hover:border-emerald-300">
+                            <i data-lucide="image" class="w-4 h-4"></i>
+                            <span>可能</span>
+                        </button>
+                        <button type="button" data-media="false" class="media-btn py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm flex items-center justify-center gap-1.5 transition hover:border-slate-400">
+                            <i data-lucide="message-square" class="w-4 h-4"></i>
+                            <span>不可</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 現在の条件バッジ -->
+                <div id="condition-summary" class="hidden flex flex-wrap items-center gap-1.5 p-2.5 bg-emerald-50 border border-emerald-100 rounded-xl text-[11px] text-emerald-800 font-medium">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-200">
+                        <i data-lucide="users" class="w-3 h-3 text-emerald-600"></i>
+                        <span id="summary-target-gender">異性のみ</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-white rounded-full border border-emerald-200">
+                        <i data-lucide="shield-check" class="w-3 h-3 text-emerald-600"></i>
+                        <span id="summary-target-media">メディア設定一致</span>
+                    </span>
+                </div>
+
+                <!-- アイコンカラー選択 -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">アイコンカラー</label>
+                    <div class="flex items-center justify-between gap-2" id="color-picker">
+                        <button type="button" data-color="#10b981" class="color-btn w-7 h-7 rounded-full bg-emerald-500 ring-2 ring-offset-2 ring-emerald-500 transition transform hover:scale-110" aria-label="エメラルド"></button>
+                        <button type="button" data-color="#3b82f6" class="color-btn w-7 h-7 rounded-full bg-blue-500 transition transform hover:scale-110" aria-label="ブルー"></button>
+                        <button type="button" data-color="#f43f5e" class="color-btn w-7 h-7 rounded-full bg-rose-500 transition transform hover:scale-110" aria-label="ローズ"></button>
+                        <button type="button" data-color="#f59e0b" class="color-btn w-7 h-7 rounded-full bg-amber-500 transition transform hover:scale-110" aria-label="アンバー"></button>
+                        <button type="button" data-color="#8b5cf6" class="color-btn w-7 h-7 rounded-full bg-violet-500 transition transform hover:scale-110" aria-label="バイオレット"></button>
+                        <button type="button" data-color="#06b6d4" class="color-btn w-7 h-7 rounded-full bg-cyan-500 transition transform hover:scale-110" aria-label="シアン"></button>
+                    </div>
+                </div>
+
+                <!-- マッチング開始ボタン（必須項目選択で有効化） -->
+                <button id="btn-start-match" type="button" disabled class="w-full py-3.5 px-4 bg-[#06C755] hover:bg-[#05b34c] disabled:bg-slate-300 disabled:cursor-not-allowed disabled:shadow-none active:scale-[0.98] text-white font-bold rounded-xl shadow-lg shadow-emerald-500/30 flex items-center justify-center gap-2 transition text-base">
+                    <i data-lucide="search" class="w-5 h-5"></i>
+                    <span>マッチングを開始する</span>
+                </button>
+
+                <!-- テスト用ボットモード開始ボタン -->
+                <button id="btn-start-bot" type="button" disabled class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] text-slate-700 font-semibold rounded-xl flex items-center justify-center gap-2 transition text-sm">
+                    <i data-lucide="bot" class="w-4 h-4 text-emerald-600"></i>
+                    <span>同じ条件でボット（練習相手）と試す</span>
+                </button>
+            </div>
+
+            <!-- 下部注意書き -->
+            <div class="text-center text-xs text-emerald-100/90 space-y-1 pb-2">
+                <p>画像・動画の送受信に対応（個人情報の送信にご注意ください）</p>
+                <p id="my-uid-display" class="opacity-70 text-[10px] font-mono"></p>
+            </div>
+        </div>
+
+        <!-- ========================================
+             2. マッチング待機画面
+        ======================================== -->
+        <div id="screen-waiting" class="hidden flex-1 flex flex-col items-center justify-between bg-gradient-to-b from-slate-900 to-emerald-950 text-white p-8">
+            <div class="text-center pt-6">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-emerald-300 text-xs font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    オンライン探索中
+                </span>
+            </div>
+
+            <!-- レーダーアニメーション -->
+            <div class="relative flex items-center justify-center w-48 h-48">
+                <div class="radar-ring absolute w-32 h-32 rounded-full border-2 border-emerald-400/60"></div>
+                <div class="radar-ring-delayed absolute w-32 h-32 rounded-full border-2 border-emerald-400/40"></div>
+                <div id="waiting-avatar" class="relative z-10 w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold shadow-2xl border-4 border-white/80" style="background-color: #10b981;">
+                    ゲ
+                </div>
+            </div>
+
+            <div class="text-center space-y-2.5 max-w-xs w-full">
+                <h2 class="text-xl font-bold">相手を探しています...</h2>
+                <div class="bg-white/10 border border-white/15 rounded-2xl p-3.5 text-xs text-slate-200 leading-relaxed space-y-1.5 backdrop-blur-xs">
+                    <p id="waiting-my-condition" class="font-medium text-emerald-200">あなたの条件：-</p>
+                    <p id="waiting-target-condition" class="text-white font-semibold">『-』の方を探しています...</p>
+                </div>
+                <p id="waiting-timer" class="text-emerald-400 font-mono text-base font-bold pt-1">00:00</p>
+                <p class="text-[11px] text-slate-300/80">この画面のままお待ちください。マッチすると自動でチャット画面に切り替わります。</p>
+            </div>
+
+            <!-- アクションボタン -->
+            <div class="w-full space-y-3 pb-4">
+                <button id="btn-switch-bot" type="button" class="w-full py-3 px-4 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold rounded-xl flex items-center justify-center gap-2 transition text-sm">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>同じ条件でボット（練習相手）とすぐ試す</span>
+                </button>
+                <button id="btn-cancel-wait" type="button" class="w-full py-3 px-4 bg-white/10 hover:bg-white/20 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition text-sm">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                    <span>キャンセル</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ========================================
+             3. チャット画面 (LINE風UI)
+        ======================================== -->
+        <div id="screen-chat" class="hidden flex-1 flex flex-col h-full overflow-hidden">
+            <!-- ヘッダー -->
+            <header class="bg-[#273246] text-white px-3 py-2.5 flex items-center justify-between shadow-md shrink-0 z-10">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <button id="btn-end-chat" type="button" class="p-1.5 hover:bg-white/10 rounded-full transition shrink-0" title="チャットを終了">
+                        <i data-lucide="chevron-left" class="w-5 h-5"></i>
+                    </button>
+                    <div id="partner-avatar" class="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 shadow" style="background-color: #3b82f6;">
+                        相
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <h2 id="partner-name" class="font-bold text-sm truncate">匿名さん</h2>
+                            <span id="partner-age-gender" class="px-1.5 py-0.5 text-[10px] bg-white/15 text-white rounded font-medium shrink-0"></span>
+                            <span id="partner-media-badge" class="px-1.5 py-0.5 text-[10px] rounded font-medium shrink-0"></span>
+                            <span id="bot-badge" class="hidden px-1.5 py-0.5 text-[10px] bg-emerald-500/30 text-emerald-200 rounded font-medium shrink-0">BOT</span>
+                        </div>
+                        <div class="flex items-center gap-1 text-[11px] text-emerald-300 mt-0.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            <span id="partner-status">オンライン</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右側ボタン群：次の相手へ / 通報・ブロック -->
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="btn-skip-chat" type="button" class="flex items-center gap-1 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-semibold transition" title="次の相手へスキップ">
+                        <i data-lucide="skip-forward" class="w-3.5 h-3.5"></i>
+                        <span>次の相手</span>
+                    </button>
+                    <button id="btn-report-modal" type="button" class="p-1.5 text-slate-300 hover:text-rose-400 hover:bg-white/10 rounded-lg transition" title="通報・ブロック">
+                        <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- メッセージ一覧エリア -->
+            <main id="chat-messages" class="flex-1 line-chat-bg chat-scroll overflow-y-auto px-3 py-4 space-y-3">
+                <!-- システムメッセージやチャット吹き出しがここに追加されます -->
+            </main>
+
+            <!-- 入力中インジケーター -->
+            <div id="typing-indicator" class="hidden bg-[#7da4cd] px-4 pb-1.5 pt-0.5 shrink-0">
+                <div class="inline-flex items-center gap-1.5 bg-white/90 text-slate-600 text-xs px-3 py-1 rounded-full shadow-sm">
+                    <span id="typing-text">入力中</span>
+                    <span class="flex items-center gap-0.5">
+                        <span class="typing-dot w-1 h-1 bg-slate-500 rounded-full"></span>
+                        <span class="typing-dot w-1 h-1 bg-slate-500 rounded-full"></span>
+                        <span class="typing-dot w-1 h-1 bg-slate-500 rounded-full"></span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- テキスト専用ルーム案内バー（画像・動画：不可の場合に表示） -->
+            <div id="text-only-notice" class="hidden bg-amber-50 border-t border-amber-200 px-3 py-1.5 flex items-center justify-center gap-1.5 text-[11px] text-amber-800 font-medium shrink-0">
+                <i data-lucide="shield" class="w-3.5 h-3.5 text-amber-600"></i>
+                <span>テキスト専用ルーム（画像・動画の送受信は不可に設定されています）</span>
+            </div>
+
+            <!-- 送信前メディアプレビューバー -->
+            <div id="media-preview-bar" class="hidden bg-slate-100 border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div id="media-preview-thumb" class="w-14 h-14 rounded-lg overflow-hidden bg-slate-300 shrink-0 flex items-center justify-center relative">
+                        <!-- プレビュー画像または動画 -->
+                    </div>
+                    <div class="min-w-0">
+                        <p id="media-preview-name" class="text-xs font-semibold text-slate-700 truncate">file.jpg</p>
+                        <p id="media-preview-size" class="text-[11px] text-slate-500">0 KB</p>
+                    </div>
+                </div>
+                <button id="btn-cancel-media" type="button" class="p-1.5 bg-slate-200 hover:bg-rose-100 hover:text-rose-600 text-slate-600 rounded-full transition shrink-0" title="添付をキャンセル">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- 画面下部固定入力バー -->
+            <footer class="bg-white border-t border-slate-200 px-2.5 py-2 flex items-end gap-2 shrink-0">
+                <!-- 隠しファイル入力 -->
+                <input id="file-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime" class="hidden">
+                <!-- 画像/動画添付ボタン -->
+                <button id="btn-attach" type="button" class="p-2.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition shrink-0" title="画像・動画を送信">
+                    <i data-lucide="image-plus" class="w-5 h-5"></i>
+                </button>
+
+                <!-- テキスト入力エリア -->
+                <div class="flex-1 bg-slate-100 rounded-2xl px-3.5 py-2 flex items-center">
+                    <textarea id="chat-input" rows="1" placeholder="メッセージを入力..." class="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-none resize-none max-h-24 leading-5"></textarea>
+                </div>
+
+                <!-- 送信ボタン -->
+                <button id="btn-send" type="button" class="p-2.5 bg-[#06C755] hover:bg-[#05b34c] disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-full shadow-sm transition shrink-0 active:scale-95" title="送信">
+                    <i data-lucide="send" class="w-4 h-4"></i>
+                </button>
+            </footer>
+        </div>
+
+        <!-- ========================================
+             トースト通知
+        ======================================== -->
+        <div id="toast" class="pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 opacity-0 -translate-y-4">
+            <div id="toast-inner" class="bg-slate-800/95 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
+                <span id="toast-message">通知</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========================================
+         ライトボックス（画像拡大モーダル）
+    ======================================== -->
+    <div id="lightbox-modal" class="hidden fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 backdrop-blur-sm">
+        <button id="btn-close-lightbox" type="button" class="absolute top-4 right-4 p-2 bg-white/15 hover:bg-white/30 text-white rounded-full transition">
+            <i data-lucide="x" class="w-6 h-6"></i>
+        </button>
+        <img id="lightbox-img" src="" alt="拡大画像" class="max-w-full max-h-[90vh] rounded-lg object-contain shadow-2xl">
+    </div>
+
+    <!-- ========================================
+         通報・ブロック確認モーダル
+    ======================================== -->
+    <div id="report-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-xs">
+        <div class="bg-white rounded-2xl max-w-xs w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center gap-2 text-rose-600">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                <h3 class="font-bold text-base">通報・ブロック</h3>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+                この相手を不適切なユーザーとして報告し、チャットを終了しますか？
+            </p>
+            <div class="flex flex-col gap-2 pt-1">
+                <button id="btn-confirm-report-next" type="button" class="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition">
+                    通報して次の相手を探す
+                </button>
+                <div class="flex items-center gap-2">
+                    <button id="btn-cancel-report" type="button" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
+                        キャンセル
+                    </button>
+                    <button id="btn-confirm-report" type="button" class="flex-1 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl transition">
+                        通報して戻る
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================
+         アプリケーションロジック (Supabase + UI)
+    ======================================== -->
+    <script type="module">
+        import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+        // Supabaseプロジェクト設定
+        const SUPABASE_URL = "https://wtxvaxvbmutlbjfyzqeb.supabase.co";
+        const SUPABASE_ANON_KEY = "sb_publishable_D4dl8Sdx31SWxr_1k4oPYg_JkyjpoKC";
+
+        // アプリケーション状態変数
+        let supabase = null;
+        let isBackendReady = false;
+        let currentUser = null;
+        let sessionMode = 'idle'; // 'idle' | 'waiting' | 'online' | 'bot'
+        let currentRoomId = null;
+        let currentRoomAllowMedia = false;
+        let partnerInfo = { uid: null, nickname: 'ゲスト', color: '#3b82f6', age: null, gender: null, allowMedia: false };
+        let myProfile = { nickname: 'ゲスト', color: '#10b981', age: null, gender: null, allowMedia: null };
+
+        let renderedMessageIds = new Set();
+        let pendingMedia = null;
+        let waitTimerInterval = null;
+        let waitSeconds = 0;
+        let matchPollInterval = null;
+        let messagesChannel = null;
+        let typingTimeout = null;
+
+        // ------------------------------------------
+        // DOM要素 & ヘルパー関数
+        // ------------------------------------------
+        const screenHome = document.getElementById('screen-home');
+        const screenWaiting = document.getElementById('screen-waiting');
+        const screenChat = document.getElementById('screen-chat');
+
+        const connectionDot = document.getElementById('connection-dot');
+        const connectionText = document.getElementById('connection-text');
+        const myUidDisplay = document.getElementById('my-uid-display');
+
+        const inputNickname = document.getElementById('input-nickname');
+        const inputAge = document.getElementById('input-age');
+        const previewAvatar = document.getElementById('preview-avatar');
+        const waitingAvatar = document.getElementById('waiting-avatar');
+        const conditionSummary = document.getElementById('condition-summary');
+        const summaryTargetGender = document.getElementById('summary-target-gender');
+        const summaryTargetMedia = document.getElementById('summary-target-media');
+
+        const btnStartMatch = document.getElementById('btn-start-match');
+        const btnStartBot = document.getElementById('btn-start-bot');
+        const btnSwitchBot = document.getElementById('btn-switch-bot');
+        const btnCancelWait = document.getElementById('btn-cancel-wait');
+
+        const waitingMyCondition = document.getElementById('waiting-my-condition');
+        const waitingTargetCondition = document.getElementById('waiting-target-condition');
+        const waitingTimer = document.getElementById('waiting-timer');
+
+        const btnEndChat = document.getElementById('btn-end-chat');
+        const btnSkipChat = document.getElementById('btn-skip-chat');
+        const btnReportModal = document.getElementById('btn-report-modal');
+
+        const partnerAvatar = document.getElementById('partner-avatar');
+        const partnerNameEl = document.getElementById('partner-name');
+        const partnerAgeGender = document.getElementById('partner-age-gender');
+        const partnerMediaBadge = document.getElementById('partner-media-badge');
+        const botBadge = document.getElementById('bot-badge');
+        const partnerStatusEl = document.getElementById('partner-status');
+
+        const chatMessages = document.getElementById('chat-messages');
+        const typingIndicator = document.getElementById('typing-indicator');
+        const typingText = document.getElementById('typing-text');
+        const textOnlyNotice = document.getElementById('text-only-notice');
+
+        const mediaPreviewBar = document.getElementById('media-preview-bar');
+        const mediaPreviewThumb = document.getElementById('media-preview-thumb');
+        const mediaPreviewName = document.getElementById('media-preview-name');
+        const mediaPreviewSize = document.getElementById('media-preview-size');
+        const btnCancelMedia = document.getElementById('btn-cancel-media');
+
+        const fileInput = document.getElementById('file-input');
+        const btnAttach = document.getElementById('btn-attach');
+        const chatInput = document.getElementById('chat-input');
+        const btnSend = document.getElementById('btn-send');
+
+        const toast = document.getElementById('toast');
+        const toastMessage = document.getElementById('toast-message');
+        const lightboxModal = document.getElementById('lightbox-modal');
+        const lightboxImg = document.getElementById('lightbox-img');
+        const btnCloseLightbox = document.getElementById('btn-close-lightbox');
+
+        const reportModal = document.getElementById('report-modal');
+        const btnCancelReport = document.getElementById('btn-cancel-report');
+        const btnConfirmReport = document.getElementById('btn-confirm-report');
+        const btnConfirmReportNext = document.getElementById('btn-confirm-report-next');
+
+        let toastTimeout = null;
+
+        function showToast(message, duration = 2500) {
+            if (!toast || !toastMessage) return;
+            toastMessage.textContent = message;
+            toast.classList.remove('opacity-0', '-translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-4');
+            }, duration);
+        }
+
+        function switchScreen(screen) {
+            screenHome.classList.add('hidden');
+            screenWaiting.classList.add('hidden');
+            screenChat.classList.add('hidden');
+            if (screen === 'home') screenHome.classList.remove('hidden');
+            if (screen === 'waiting') screenWaiting.classList.remove('hidden');
+            if (screen === 'chat') screenChat.classList.remove('hidden');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
+        function initAgeOptions() {
+            for (let age = 18; age <= 99; age++) {
+                const opt = document.createElement('option');
+                opt.value = String(age);
+                opt.textContent = `${age}歳`;
+                inputAge.appendChild(opt);
+            }
+        }
+
+        function genderLabel(g) {
+            if (g === 'male') return '男性';
+            if (g === 'female') return '女性';
+            return '-';
+        }
+
+        function oppositeGender(g) {
+            return g === 'male' ? 'female' : 'male';
+        }
+
+        function mediaLabel(allow) {
+            return allow ? '可能' : '不可';
+        }
+
+        function getInitialChar(name) {
+            const s = (name || 'ゲ').trim();
+            return s.length > 0 ? s[0] : 'ゲ';
+        }
+
+        function formatTime(ts) {
+            const d = new Date(ts || Date.now());
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            return `${hh}:${mm}`;
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        }
+
+        // ------------------------------------------
+        // Supabase 初期化（匿名認証）
+        // ------------------------------------------
+        async function initSupabase() {
+            try {
+                supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                const { data, error } = await supabase.auth.signInAnonymously();
+                if (error) throw error;
+                currentUser = { uid: data.user.id };
+                myUidDisplay.textContent = `ID: ${currentUser.uid.slice(0, 8)}...`;
+                isBackendReady = true;
+                connectionDot.className = 'w-2 h-2 rounded-full bg-emerald-300';
+                connectionText.textContent = 'Supabaseオンライン接続済み';
+            } catch (err) {
+                console.error('Supabase init error:', err);
+                currentUser = { uid: 'demo_user' };
+                connectionDot.className = 'w-2 h-2 rounded-full bg-rose-400';
+                connectionText.textContent = 'デモモード（接続制限中）';
+            }
+        }
+
+        function startWaitTimer() {
+            stopWaitTimer();
+            waitSeconds = 0;
+            waitingTimer.textContent = '00:00';
+            waitTimerInterval = setInterval(() => {
+                waitSeconds++;
+                const mm = String(Math.floor(waitSeconds / 60)).padStart(2, '0');
+                const ss = String(waitSeconds % 60).padStart(2, '0');
+                waitingTimer.textContent = `${mm}:${ss}`;
+            }, 1000);
+        }
+
+        function stopWaitTimer() {
+            if (waitTimerInterval) {
+                clearInterval(waitTimerInterval);
+                waitTimerInterval = null;
+            }
+            if (matchPollInterval) {
+                clearInterval(matchPollInterval);
+                matchPollInterval = null;
+            }
+        }
+
+        async function leaveQueueIfExists() {
+            if (!isBackendReady || !supabase || !currentUser) return;
+            try {
+                await supabase.from('waiting_users').delete().eq('user_id', currentUser.uid);
+            } catch (e) {
+                // 無視
+            }
+        }
+
+        async function cleanupChannels() {
+            if (supabase && messagesChannel) {
+                await supabase.removeChannel(messagesChannel);
+                messagesChannel = null;
+            }
+        }
+
+        async function endCurrentSession(goHome = true) {
+            stopWaitTimer();
+            clearPendingMedia();
+            typingIndicator.classList.add('hidden');
+
+            if (sessionMode === 'waiting') {
+                await leaveQueueIfExists();
+            }
+
+            if (sessionMode === 'online' && isBackendReady && supabase && currentRoomId) {
+                try {
+                    await supabase
+                        .from('room_members')
+                        .delete()
+                        .eq('room_id', currentRoomId)
+                        .eq('user_id', currentUser.uid);
+                } catch (e) {
+                    // 無視
+                }
+            }
+
+            await cleanupChannels();
+            currentRoomId = null;
+            sessionMode = 'idle';
+            if (goHome) switchScreen('home');
+        }
+
+        // ------------------------------------------
+        // ランダムマッチング開始（find_random_match RPC）
+        // ------------------------------------------
+        async function startMatching() {
+            updateAvatarPreview();
+            if (myProfile.age === null || myProfile.gender === null || myProfile.allowMedia === null) {
+                showToast('年齢・性別・画像/動画の送受信可否をすべて選択してください');
+                return;
+            }
+            saveProfileToStorage();
+            await endCurrentSession(false);
+
+            const targetGender = oppositeGender(myProfile.gender);
+            waitingMyCondition.textContent = `あなたの条件：${myProfile.age}歳・${genderLabel(myProfile.gender)}・画像/動画：${mediaLabel(myProfile.allowMedia)}`;
+            waitingTargetCondition.textContent = `『${genderLabel(targetGender)}・画像/動画：${mediaLabel(myProfile.allowMedia)}』の方を探しています...`;
+
+            // まず待機画面を表示
+            sessionMode = 'waiting';
+            switchScreen('waiting');
+            startWaitTimer();
+
+            if (!isBackendReady || !supabase || !currentUser) {
+                showToast('現在サーバー接続制限中のため、下のボタンからボットをお試しください', 3500);
+                return;
+            }
+
+            try {
+                // 自分のプロフィールを保存
+                const { error: profErr } = await supabase.from('profiles').upsert({
+                    id: currentUser.uid,
+                    nickname: myProfile.nickname,
+                    age: myProfile.age,
+                    gender: myProfile.gender,
+                    media_enabled: Boolean(myProfile.allowMedia)
+                });
+                if (profErr) throw profErr;
+
+                // アトミックなマッチングRPCを実行
+                const { data, error: rpcErr } = await supabase.rpc('find_random_match');
+                if (rpcErr) throw rpcErr;
+
+                if (data && data.room_id) {
+                    stopWaitTimer();
+                    const p = data.partner || {};
+                    enterOnlineRoom(data.room_id, {
+                        uid: 'partner',
+                        nickname: p.nickname || 'ゲスト',
+                        color: p.gender === 'female' ? '#f43f5e' : '#3b82f6',
+                        age: p.age || null,
+                        gender: p.gender || targetGender,
+                        allowMedia: Boolean(p.media_enabled)
+                    });
+                } else {
+                    // 待機キューに登録し、active_matches をポーリング
+                    await supabase.from('waiting_users').upsert({
+                        user_id: currentUser.uid,
+                        nickname: myProfile.nickname,
+                        age: myProfile.age,
+                        gender: myProfile.gender,
+                        media_enabled: Boolean(myProfile.allowMedia)
+                    });
+
+                    matchPollInterval = setInterval(async () => {
+                        if (sessionMode !== 'waiting') return;
+                        try {
+                            const { data: active } = await supabase
+                                .from('active_matches')
+                                .select('room_id, partner_id')
+                                .eq('user_id', currentUser.uid)
+                                .maybeSingle();
+
+                            if (active && active.room_id) {
+                                stopWaitTimer();
+                                await leaveQueueIfExists();
+                                const { data: p } = await supabase
+                                    .from('profiles')
+                                    .select('nickname, age, gender, media_enabled')
+                                    .eq('id', active.partner_id)
+                                    .maybeSingle();
+
+                                enterOnlineRoom(active.room_id, {
+                                    uid: active.partner_id,
+                                    nickname: p?.nickname || 'ゲスト',
+                                    color: p?.gender === 'female' ? '#f43f5e' : '#3b82f6',
+                                    age: p?.age || null,
+                                    gender: p?.gender || targetGender,
+                                    allowMedia: Boolean(p?.media_enabled)
+                                });
+                            }
+                        } catch (pollErr) {
+                            console.error('Poll error:', pollErr);
+                        }
+                    }, 2500);
+                }
+            } catch (err) {
+                console.error('Matching error:', err);
+                showToast('マッチング待機中にエラーが発生しました。');
+            }
+        }
+
+        // ------------------------------------------
+        // オンラインチャットルーム入室
+        // ------------------------------------------
+        async function enterOnlineRoom(roomId, partner) {
+            sessionMode = 'online';
+            currentRoomId = roomId;
+            partnerInfo = partner;
+            const allowMedia = Boolean(partner.allowMedia);
+
+            renderedMessageIds.clear();
+            chatMessages.innerHTML = '';
+            updatePartnerHeaderUI(partner, allowMedia, false);
+            applyMediaControlUI(allowMedia);
+            typingIndicator.classList.add('hidden');
+
+            switchScreen('chat');
+            const condLabel = allowMedia ? '画像・動画OK' : 'テキスト専用';
+            appendSystemMessage(`${partner.nickname}さん（${partner.age ? partner.age + '歳・' : ''}${genderLabel(partner.gender)} / ${condLabel}）とマッチングしました！挨拶してみましょう👋`);
+            showToast(`${partner.nickname}さんとつながりました`);
+
+            // 既存メッセージ読み込み
+            const { data: initialMsgs } = await supabase
+                .from('messages')
+                .select('*')
+                .eq('room_id', roomId)
+                .order('created_at', { ascending: true });
+
+            if (initialMsgs) {
+                initialMsgs.forEach((row) => handleIncomingMessageRow(row));
+                scrollToBottom();
+            }
+
+            // 新規メッセージのリアルタイム監視
+            messagesChannel = supabase
+                .channel(`msgs_${roomId}`)
+                .on(
+                    'postgres_changes',
+                    {
+                        event: 'INSERT',
+                        schema: 'public',
+                        table: 'messages',
+                        filter: `room_id=eq.${roomId}`
+                    },
+                    (payload) => {
+                        handleIncomingMessageRow(payload.new);
+                        scrollToBottom();
+                    }
+                )
+                .subscribe();
+        }
+
+        function handleIncomingMessageRow(row) {
+            const isMe = row.sender_id === currentUser.uid;
+            const msg = {
+                id: row.id,
+                senderId: row.sender_id,
+                senderName: isMe ? myProfile.nickname : partnerInfo.nickname,
+                senderColor: isMe ? myProfile.color : (partnerInfo.color || '#3b82f6'),
+                type: row.kind || 'text',
+                text: row.kind === 'text' ? row.body : '',
+                mediaUrl: row.media_url || null,
+                createdAt: row.created_at,
+                read: false
+            };
+
+            if (!renderedMessageIds.has(msg.id)) {
+                renderedMessageIds.add(msg.id);
+                renderMessageBubble(msg);
+            }
+        }
+
+        function updateConditionUI() {
+            document.querySelectorAll('.gender-btn').forEach((btn) => {
+                const g = btn.dataset.gender;
+                const active = myProfile.gender === g;
+                btn.classList.remove('border-sky-500', 'bg-sky-50', 'text-sky-700', 'border-rose-500', 'bg-rose-50', 'text-rose-700', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+                if (active && g === 'male') {
+                    btn.classList.add('border-sky-500', 'bg-sky-50', 'text-sky-700');
+                } else if (active && g === 'female') {
+                    btn.classList.add('border-rose-500', 'bg-rose-50', 'text-rose-700');
+                } else {
+                    btn.classList.add('border-slate-200', 'bg-slate-50', 'text-slate-700');
+                }
+            });
+
+            document.querySelectorAll('.media-btn').forEach((btn) => {
+                const m = btn.dataset.media === 'true';
+                const active = myProfile.allowMedia === m;
+                btn.classList.remove('border-emerald-500', 'bg-emerald-50', 'text-emerald-700', 'border-slate-500', 'bg-slate-200', 'text-slate-800', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+                if (active && m) {
+                    btn.classList.add('border-emerald-500', 'bg-emerald-50', 'text-emerald-700');
+                } else if (active && !m) {
+                    btn.classList.add('border-slate-500', 'bg-slate-200', 'text-slate-800');
+                } else {
+                    btn.classList.add('border-slate-200', 'bg-slate-50', 'text-slate-700');
+                }
+            });
+
+            const isValid = myProfile.age !== null && myProfile.gender !== null && myProfile.allowMedia !== null;
+            btnStartMatch.disabled = !isValid;
+            btnStartBot.disabled = !isValid;
+
+            if (isValid) {
+                const targetGenderStr = genderLabel(oppositeGender(myProfile.gender));
+                const mediaStr = mediaLabel(myProfile.allowMedia);
+                summaryTargetGender.textContent = `${targetGenderStr}のみとマッチ`;
+                summaryTargetMedia.textContent = `画像・動画：${mediaStr}同士`;
+                conditionSummary.classList.remove('hidden');
+            } else {
+                conditionSummary.classList.add('hidden');
+            }
+        }
+
+        function saveProfileToStorage() {
+            try {
+                window.localStorage.setItem('randomChatProfile_v2', JSON.stringify({
+                    nickname: myProfile.nickname,
+                    color: myProfile.color,
+                    age: myProfile.age,
+                    gender: myProfile.gender,
+                    allowMedia: myProfile.allowMedia
+                }));
+            } catch (e) {
+                // 無視
+            }
+        }
+
+        function loadProfileFromStorage() {
+            try {
+                const raw = window.localStorage.getItem('randomChatProfile_v2');
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (saved.nickname) {
+                    inputNickname.value = saved.nickname;
+                    myProfile.nickname = saved.nickname;
+                }
+                if (saved.color) myProfile.color = saved.color;
+                if (saved.age >= 18 && saved.age <= 99) {
+                    myProfile.age = Number(saved.age);
+                    inputAge.value = String(myProfile.age);
+                }
+                if (saved.gender === 'male' || saved.gender === 'female') {
+                    myProfile.gender = saved.gender;
+                }
+                if (typeof saved.allowMedia === 'boolean') {
+                    myProfile.allowMedia = saved.allowMedia;
+                }
+
+                document.querySelectorAll('.color-btn').forEach((b) => {
+                    b.classList.remove('ring-2', 'ring-offset-2');
+                    b.style.removeProperty('--tw-ring-color');
+                    if (b.dataset.color === myProfile.color) {
+                        b.classList.add('ring-2', 'ring-offset-2');
+                        b.style.setProperty('--tw-ring-color', myProfile.color);
+                    }
+                });
+            } catch (e) {
+                // 無視
+            }
+        }
+
+        function applyMediaControlUI(allowMedia) {
+            currentRoomAllowMedia = !!allowMedia;
+            if (currentRoomAllowMedia) {
+                btnAttach.classList.remove('hidden');
+                btnAttach.disabled = false;
+                textOnlyNotice.classList.add('hidden');
+            } else {
+                btnAttach.classList.add('hidden');
+                btnAttach.disabled = true;
+                clearPendingMedia();
+                textOnlyNotice.classList.remove('hidden');
+            }
+        }
+
+        function updatePartnerHeaderUI(partner, allowMedia, isBot = false) {
+            partnerAvatar.textContent = getInitialChar(partner.nickname);
+            partnerAvatar.style.backgroundColor = partner.color || '#3b82f6';
+            partnerNameEl.textContent = partner.nickname || 'ゲスト';
+
+            const ageText = partner.age ? `${partner.age}歳・` : '';
+            partnerAgeGender.textContent = `${ageText}${genderLabel(partner.gender)}`;
+
+            if (allowMedia) {
+                partnerMediaBadge.textContent = '画像/動画OK';
+                partnerMediaBadge.className = 'px-1.5 py-0.5 text-[10px] bg-emerald-500/25 text-emerald-200 rounded font-medium shrink-0';
+            } else {
+                partnerMediaBadge.textContent = 'テキストのみ';
+                partnerMediaBadge.className = 'px-1.5 py-0.5 text-[10px] bg-amber-500/25 text-amber-200 rounded font-medium shrink-0';
+            }
+
+            if (isBot) {
+                botBadge.classList.remove('hidden');
+                partnerStatusEl.textContent = 'オンライン（練習モード）';
+            } else {
+                botBadge.classList.add('hidden');
+                partnerStatusEl.textContent = 'オンライン';
+            }
+        }
+
+        function updateAvatarPreview() {
+            const name = inputNickname.value.trim() || 'ゲスト';
+            myProfile.nickname = name;
+            const initial = getInitialChar(name);
+            previewAvatar.textContent = initial;
+            previewAvatar.style.backgroundColor = myProfile.color;
+            waitingAvatar.textContent = initial;
+            waitingAvatar.style.backgroundColor = myProfile.color;
+        }
+
+        function scrollToBottom() {
+            requestAnimationFrame(() => {
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            });
+        }
+
+        // ------------------------------------------
+        // ボット（AI練習相手）モード
+        // ------------------------------------------
+        const botReplies = [
+            'こんにちは！マッチングありがとうございます😊',
+            '今日はどんな一日でしたか？',
+            'それいいですね！もっと聞かせてください✨',
+            'なるほど〜、わかります！',
+            '写真や動画も送れますよ！試しに送ってみますか？📷',
+            '趣味とか好きなことってありますか？',
+            '話しやすいですね！楽しくチャットしましょう🎶'
+        ];
+        let botReplyIndex = 0;
+
+        function startBotChat() {
+            updateAvatarPreview();
+            if (myProfile.age === null || myProfile.gender === null || myProfile.allowMedia === null) {
+                showToast('年齢・性別・画像/動画の送受信可否をすべて選択してください');
+                return;
+            }
+            saveProfileToStorage();
+            endCurrentSession(false);
+
+            const botGender = oppositeGender(myProfile.gender);
+            const allowMedia = Boolean(myProfile.allowMedia);
+            const botAge = Math.max(18, Math.min(99, myProfile.age + (Math.floor(Math.random() * 5) - 2)));
+
+            sessionMode = 'bot';
+            currentRoomId = 'bot-room';
+            partnerInfo = {
+                uid: 'bot-user',
+                nickname: botGender === 'female' ? 'あいり' : 'れん',
+                color: botGender === 'female' ? '#f43f5e' : '#3b82f6',
+                age: botAge,
+                gender: botGender,
+                allowMedia
+            };
+
+            renderedMessageIds.clear();
+            chatMessages.innerHTML = '';
+            updatePartnerHeaderUI(partnerInfo, allowMedia, true);
+            applyMediaControlUI(allowMedia);
+            typingIndicator.classList.add('hidden');
+
+            switchScreen('chat');
+            const condLabel = allowMedia ? '画像・動画OK' : 'テキスト専用';
+            appendSystemMessage(`同条件の練習ボット「${partnerInfo.nickname}」（${botAge}歳・${genderLabel(botGender)} / ${condLabel}）とマッチングしました。`);
+
+            setTimeout(() => {
+                if (sessionMode !== 'bot') return;
+                const intro = allowMedia
+                    ? `こんにちは！${partnerInfo.nickname}です😊 画像や動画も送れる設定同士ですね！気軽に話しかけてください！`
+                    : `こんにちは！${partnerInfo.nickname}です😊 テキスト専用の安心ルームですね。気軽に話しましょう！`;
+                simulateBotTypingAndReply(intro);
+            }, 600);
+        }
+
+        function simulateBotTypingAndReply(replyText) {
+            if (sessionMode !== 'bot') return;
+            typingText.textContent = `${partnerInfo.nickname}さんが入力中`;
+            typingIndicator.classList.remove('hidden');
+            scrollToBottom();
+
+            setTimeout(() => {
+                if (sessionMode !== 'bot') return;
+                typingIndicator.classList.add('hidden');
+
+                document.querySelectorAll('.read-status-pending').forEach((el) => {
+                    el.textContent = '既読';
+                    el.classList.remove('read-status-pending');
+                });
+
+                const botMsg = {
+                    id: 'bot_' + Date.now(),
+                    senderId: 'bot-user',
+                    senderName: partnerInfo.nickname,
+                    senderColor: partnerInfo.color,
+                    type: 'text',
+                    text: replyText,
+                    createdAt: Date.now(),
+                    read: true
+                };
+                renderMessageBubble(botMsg);
+                scrollToBottom();
+            }, 1100);
+        }
+
+        // ------------------------------------------
+        // メッセージ描画
+        // ------------------------------------------
+        function appendSystemMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-center my-2';
+            div.innerHTML = `
+                <span class="bg-black/25 text-white text-[11px] px-3 py-1 rounded-full backdrop-blur-xs text-center leading-relaxed max-w-[90%]">
+                    ${escapeHtml(text)}
+                </span>
+            `;
+            chatMessages.appendChild(div);
+            scrollToBottom();
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function renderMessageBubble(msg) {
+            const isMe = msg.senderId === currentUser.uid;
+            const timeStr = formatTime(msg.createdAt);
+            const row = document.createElement('div');
+            row.className = `flex items-end gap-1.5 ${isMe ? 'justify-end' : 'justify-start'}`;
+
+            let contentHtml = '';
+            const isMedia = msg.type === 'image' || msg.type === 'video';
+            if (msg.type === 'image' && msg.mediaUrl) {
+                contentHtml = `<img src="${msg.mediaUrl}" alt="送信画像" class="js-lightbox-trigger rounded-2xl max-w-full max-h-64 object-cover shadow-sm cursor-pointer hover:opacity-95 transition">`;
+            } else if (msg.type === 'video' && msg.mediaUrl) {
+                contentHtml = `<video src="${msg.mediaUrl}" controls playsinline class="rounded-2xl max-w-full max-h-64 bg-black shadow-sm"></video>`;
+            } else {
+                contentHtml = `<p class="text-sm whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(msg.text || '')}</p>`;
+            }
+
+            if (isMe) {
+                const readText = msg.read ? '既読' : '';
+                row.innerHTML = `
+                    <div class="flex flex-col items-end text-[10px] text-white/90 leading-tight shrink-0 pb-0.5">
+                        <span id="read-${msg.id}" class="${msg.read ? '' : 'read-status-pending'} font-medium">${readText}</span>
+                        <span>${timeStr}</span>
+                    </div>
+                    <div class="${isMedia ? 'bubble-media' : 'bubble-me px-3.5 py-2 shadow-sm'} max-w-[75%]">
+                        ${contentHtml}
+                    </div>
+                `;
+            } else {
+                const initial = getInitialChar(msg.senderName || partnerInfo.nickname);
+                const bgColor = msg.senderColor || partnerInfo.color || '#3b82f6';
+                row.innerHTML = `
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 self-start shadow-sm" style="background-color: ${bgColor};">
+                        ${escapeHtml(initial)}
+                    </div>
+                    <div class="flex flex-col items-start max-w-[75%]">
+                        <div class="${isMedia ? 'bubble-media' : 'bubble-other px-3.5 py-2 shadow-sm'}">
+                            ${contentHtml}
+                        </div>
+                    </div>
+                    <div class="text-[10px] text-white/90 leading-tight shrink-0 pb-0.5">
+                        <span>${timeStr}</span>
+                    </div>
+                `;
+            }
+
+            const imgTrigger = row.querySelector('.js-lightbox-trigger');
+            if (imgTrigger) {
+                imgTrigger.addEventListener('click', () => {
+                    lightboxImg.src = imgTrigger.src;
+                    lightboxModal.classList.remove('hidden');
+                });
+            }
+
+            chatMessages.appendChild(row);
+        }
+
+        // ------------------------------------------
+        // メッセージ送信処理
+        // ------------------------------------------
+        async function sendMessage() {
+            const text = chatInput.value.trim();
+            if (!text && !pendingMedia) return;
+            if (sessionMode !== 'online' && sessionMode !== 'bot') return;
+
+            const mediaToSend = pendingMedia;
+            chatInput.value = '';
+            chatInput.style.height = 'auto';
+            clearPendingMedia();
+
+            if (text) {
+                await dispatchPayload({
+                    senderId: currentUser.uid,
+                    senderName: myProfile.nickname,
+                    senderColor: myProfile.color,
+                    type: 'text',
+                    text,
+                    createdAt: Date.now(),
+                    read: false
+                });
+            }
+
+            if (mediaToSend) {
+                await dispatchPayload({
+                    senderId: currentUser.uid,
+                    senderName: myProfile.nickname,
+                    senderColor: myProfile.color,
+                    type: mediaToSend.type,
+                    mediaUrl: mediaToSend.dataUrl,
+                    rawFile: mediaToSend.rawFile,
+                    fileName: mediaToSend.name,
+                    createdAt: Date.now(),
+                    read: false
+                });
+            }
+
+            if (sessionMode === 'bot') {
+                if (mediaToSend) {
+                    const label = mediaToSend.type === 'image' ? '素敵な画像ですね！' : '動画を受け取りました！';
+                    simulateBotTypingAndReply(`${label} ちゃんと表示されていますか？😊`);
+                } else {
+                    const reply = botReplies[botReplyIndex % botReplies.length];
+                    botReplyIndex++;
+                    simulateBotTypingAndReply(reply);
+                }
+            }
+        }
+
+        async function dispatchPayload(payload) {
+            if (sessionMode === 'online' && isBackendReady && supabase && currentRoomId) {
+                try {
+                    let mediaPath = null;
+                    let mediaUrl = null;
+
+                    if ((payload.type === 'image' || payload.type === 'video') && payload.rawFile) {
+                        const safeName = (payload.fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
+                        mediaPath = `${currentRoomId}/${currentUser.uid}/${crypto.randomUUID()}-${safeName}`;
+                        const { error: upErr } = await supabase.storage
+                            .from('chat-media')
+                            .upload(mediaPath, payload.rawFile, { upsert: false });
+                        if (upErr) throw upErr;
+
+                        const { data: signedData } = await supabase.storage
+                            .from('chat-media')
+                            .createSignedUrl(mediaPath, 60 * 60 * 24);
+                        mediaUrl = signedData?.signedUrl || null;
+                    }
+
+                    const { error } = await supabase.from('messages').insert({
+                        room_id: currentRoomId,
+                        sender_id: currentUser.uid,
+                        kind: payload.type,
+                        body: payload.type === 'text' ? payload.text : mediaPath,
+                        media_path: mediaPath,
+                        media_url: mediaUrl
+                    });
+                    if (error) throw error;
+                } catch (err) {
+                    console.error('Send error:', err);
+                    showToast('送信に失敗しました（通信状況やファイルサイズをご確認ください）');
+                }
+            } else {
+                const localMsg = { id: 'local_' + Date.now() + Math.random(), ...payload };
+                renderedMessageIds.add(localMsg.id);
+                renderMessageBubble(localMsg);
+                scrollToBottom();
+            }
+        }
+
+        // ------------------------------------------
+        // 画像・動画ファイル選択＆圧縮処理
+        // ------------------------------------------
+        function clearPendingMedia() {
+            pendingMedia = null;
+            fileInput.value = '';
+            mediaPreviewBar.classList.add('hidden');
+            mediaPreviewThumb.innerHTML = '';
+        }
+
+        function compressImageToDataUrl(file, maxWidth = 900, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.width;
+                        let h = img.height;
+                        if (w > maxWidth) {
+                            h = Math.round((h * maxWidth) / w);
+                            w = maxWidth;
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        fileInput.addEventListener('change', async (e) => {
+            if (!currentRoomAllowMedia) {
+                showToast('このルームはテキスト専用のため画像・動画は送信できません');
+                fileInput.value = '';
+                return;
+            }
+            const file = e.target.files?.[0];
+            if (!file) return;
+
+            const isImage = file.type.startsWith('image/');
+            const isVideo = file.type.startsWith('video/');
+
+            if (!isImage && !isVideo) {
+                showToast('画像または動画ファイルを選択してください');
+                fileInput.value = '';
+                return;
+            }
+
+            if (isVideo && file.size > 10 * 1024 * 1024) {
+                showToast('動画サイズは10MB以下にしてください');
+                fileInput.value = '';
+                return;
+            }
+
+            try {
+                let dataUrl = '';
+                if (isImage) {
+                    if (file.type === 'image/gif' && file.size <= 700 * 1024) {
+                        dataUrl = await new Promise((res, rej) => {
+                            const r = new FileReader();
+                            r.onload = () => res(r.result);
+                            r.onerror = rej;
+                            r.readAsDataURL(file);
+                        });
+                    } else {
+                        dataUrl = await compressImageToDataUrl(file);
+                    }
+                    mediaPreviewThumb.innerHTML = `<img src="${dataUrl}" class="w-full h-full object-cover">`;
+                } else {
+                    dataUrl = await new Promise((res, rej) => {
+                        const r = new FileReader();
+                        r.onload = () => res(r.result);
+                        r.onerror = rej;
+                        r.readAsDataURL(file);
+                    });
+                    mediaPreviewThumb.innerHTML = `
+                        <video src="${dataUrl}" class="w-full h-full object-cover" muted></video>
+                        <div class="absolute inset-0 flex items-center justify-center bg-black/30">
+                            <i data-lucide="play" class="w-5 h-5 text-white fill-white"></i>
+                        </div>
+                    `;
+                    lucide.createIcons();
+                }
+
+                pendingMedia = {
+                    type: isImage ? 'image' : 'video',
+                    dataUrl,
+                    rawFile: file,
+                    name: file.name,
+                    sizeText: formatFileSize(file.size)
+                };
+
+                mediaPreviewName.textContent = pendingMedia.name;
+                mediaPreviewSize.textContent = pendingMedia.sizeText;
+                mediaPreviewBar.classList.remove('hidden');
+            } catch (err) {
+                console.error('File read error:', err);
+                showToast('ファイルの読み込みに失敗しました');
+                clearPendingMedia();
+            }
+        });
+
+        // ------------------------------------------
+        // イベントリスナー登録
+        // ------------------------------------------
+        inputNickname.addEventListener('input', () => {
+            updateAvatarPreview();
+            saveProfileToStorage();
+        });
+
+        inputAge.addEventListener('change', () => {
+            myProfile.age = inputAge.value ? Number(inputAge.value) : null;
+            updateConditionUI();
+            saveProfileToStorage();
+        });
+
+        document.querySelectorAll('.gender-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                myProfile.gender = btn.dataset.gender;
+                updateConditionUI();
+                saveProfileToStorage();
+            });
+        });
+
+        document.querySelectorAll('.media-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                myProfile.allowMedia = btn.dataset.media === 'true';
+                updateConditionUI();
+                saveProfileToStorage();
+            });
+        });
+
+        document.querySelectorAll('.color-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                myProfile.color = btn.dataset.color;
+                document.querySelectorAll('.color-btn').forEach((b) => {
+                    b.classList.remove('ring-2', 'ring-offset-2');
+                    b.style.removeProperty('--tw-ring-color');
+                });
+                btn.classList.add('ring-2', 'ring-offset-2');
+                btn.style.setProperty('--tw-ring-color', myProfile.color);
+                updateAvatarPreview();
+                saveProfileToStorage();
+            });
+        });
+
+        btnStartMatch.addEventListener('click', startMatching);
+        btnStartBot.addEventListener('click', startBotChat);
+        btnSwitchBot.addEventListener('click', startBotChat);
+        btnCancelWait.addEventListener('click', () => endCurrentSession(true));
+        btnEndChat.addEventListener('click', () => endCurrentSession(true));
+        btnSkipChat.addEventListener('click', startMatching);
+
+        btnAttach.addEventListener('click', () => {
+            if (!currentRoomAllowMedia) {
+                showToast('このルームはテキスト専用のため画像・動画は送信できません');
+                return;
+            }
+            fileInput.click();
+        });
+        btnCancelMedia.addEventListener('click', clearPendingMedia);
+        btnSend.addEventListener('click', sendMessage);
+
+        chatInput.addEventListener('input', () => {
+            chatInput.style.height = 'auto';
+            chatInput.style.height = Math.min(chatInput.scrollHeight, 96) + 'px';
+        });
+
+        chatInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        btnCloseLightbox.addEventListener('click', () => lightboxModal.classList.add('hidden'));
+        lightboxModal.addEventListener('click', (e) => {
+            if (e.target === lightboxModal) lightboxModal.classList.add('hidden');
+        });
+
+        btnReportModal.addEventListener('click', () => reportModal.classList.remove('hidden'));
+        btnCancelReport.addEventListener('click', () => reportModal.classList.add('hidden'));
+        btnConfirmReport.addEventListener('click', async () => {
+            reportModal.classList.add('hidden');
+            await endCurrentSession(true);
+            showToast('報告を受け付け、チャットを終了しました');
+        });
+        btnConfirmReportNext.addEventListener('click', async () => {
+            reportModal.classList.add('hidden');
+            showToast('報告を受け付けました。次の相手を探しています...');
+            await startMatching();
+        });
+
+        window.addEventListener('beforeunload', () => {
+            leaveQueueIfExists();
+        });
+
+        // 初期化実行
+        initAgeOptions();
+        loadProfileFromStorage();
+        updateAvatarPreview();
+        updateConditionUI();
+        initSupabase();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    </script>
+</body>
+</html>
